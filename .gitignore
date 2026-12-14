@@ -1,0 +1,16 @@
+# OS 및 에디터 임시 파일
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# 환경 변수 및 로컬 설정 파일 (실제 키/값 포함 시 커밋 방지)
+.env
+.env.*
+!.env.example
+config.js
+
+# 로그 및 빌드 산출물
+*.log
+dist/
+out/
