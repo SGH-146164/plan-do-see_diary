@@ -1,0 +1,424 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.APP_CONFIG || {};
+const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+// 요청 세션별 멱등성 키 캐시 (중복 제출 방지)
+const pendingIdempotencyKeys = new Map();
+function getIdempotencyKey(actionKey) {
+  if (!pendingIdempotencyKeys.has(actionKey)) {
+    pendingIdempotencyKeys.set(actionKey, crypto.randomUUID());
+  }
+  return pendingIdempotencyKeys.get(actionKey);
+}
+function clearIdempotencyKey(actionKey) {
+  pendingIdempotencyKeys.delete(actionKey);
+}
+
+let state = {
+  plans: [],
+  logs: [],
+  reviews: [],
+  search: "",
+  category: "",
+  status: "",
+  drilldown: null, // 'all' | 'completed' | 'delayed' | 'blocked'
+  sort: "created_at.desc",
+  periodStart: "",
+  periodEnd: ""
+};
+
+const SORT_LABELS = {
+  "created_at.desc": "정렬 기준: 최신 생성순",
+  "priority.asc": "정렬 기준: 우선순위순",
+  "end_date.asc": "정렬 기준: 마감일 빠른순",
+  "estimated_minutes.desc": "정렬 기준: 예상 시간 긴순"
+};
+
+function el(tag, props = {}, children = []) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "className") node.className = v;
+    else if (k === "textContent") node.textContent = v;
+    else if (k.startsWith("on") && typeof v === "function") {
+      node.addEventListener(k.slice(2).toLowerCase(), v);
+    } else {
+      node.setAttribute(k, v);
+    }
+  }
+  for (const child of children) {
+    if (typeof child === "string") node.appendChild(document.createTextNode(child));
+    else if (child) node.appendChild(child);
+  }
+  return node;
+}
+
+async function loadAllData() {
+  const [plansRes, logsRes, reviewsRes] = await Promise.all([
+    supabase.from("plans").select("*").order("created_at", { ascending: false }),
+    supabase.from("execution_logs").select("*").order("started_at", { ascending: false }),
+    supabase.from("reviews").select("*").order("created_at", { ascending: false })
+  ]);
+
+  if (plansRes.error) console.error(plansRes.error);
+  state.plans = plansRes.data || [];
+  state.logs = logsRes.data || [];
+  state.reviews = reviewsRes.data || [];
+
+  renderImprovementHint();
+  renderSummary();
+  renderPlans();
+}
+
+function renderImprovementHint() {
+  const hintBox = document.getElementById("improvement-hint");
+  const latestReview = state.reviews[0];
+  if (!latestReview || !latestReview.next_plan_improvement) {
+    hintBox.classList.add("hidden");
+    return;
+  }
+  hintBox.classList.remove("hidden");
+  hintBox.replaceChildren(
+    el("strong", { textContent: "이전 회고 개선점: " }),
+    el("span", { textContent: latestReview.next_plan_improvement })
+  );
+}
+
+function isInPeriod(plan) {
+  if (!state.periodStart && !state.periodEnd) return true;
+  if (state.periodStart && plan.end_date < state.periodStart) return false;
+  if (state.periodEnd && plan.start_date > state.periodEnd) return false;
+  return true;
+}
+
+function renderSummary() {
+  const today = new Date().toISOString().slice(0, 10);
+  const targetPlans = state.plans.filter(isInPeriod);
+  const targetPlanIds = new Set(targetPlans.map((p) => p.id));
+  const targetLogs = state.logs.filter((l) => targetPlanIds.has(l.plan_id));
+
+  const completedCount = targetPlans.filter((p) => p.status === "완료").length;
+  const delayedCount = targetPlans.filter((p) => p.status !== "완료" && p.end_date < today).length;
+  const blockedPlanIds = new Set(
+    targetLogs.filter((l) => l.blocker_reason && l.blocker_reason.trim()).map((l) => l.plan_id)
+  );
+  targetPlans.filter((p) => p.status === "막힘").forEach((p) => blockedPlanIds.add(p.id));
+
+  const estSum = targetPlans.reduce((acc, p) => acc + (p.estimated_minutes || 0), 0);
+  const actSum = targetLogs.reduce((acc, l) => acc + (l.actual_minutes || 0), 0);
+
+  const metrics = [
+    { key: "all", label: "계획 수", value: `${targetPlans.length}건` },
+    { key: "completed", label: "완료 수", value: `${completedCount}건` },
+    { key: "delayed", label: "지연 수", value: `${delayedCount}건` },
+    { key: "blocked", label: "막힘 수", value: `${blockedPlanIds.size}건` },
+    { key: "all", label: "예상 / 실제 시간", value: `${estSum}분 / ${actSum}분` }
+  ];
+
+  const container = document.getElementById("summary-cards");
+  container.replaceChildren(
+    ...metrics.map((m) =>
+      el("button", {
+        type: "button",
+        className: "kpi-card",
+        onClick: () => {
+          state.drilldown = m.key;
+          renderPlans();
+          document.getElementById("plan-list").scrollIntoView({ behavior: "smooth" });
+        }
+      }, [
+        el("div", { textContent: m.label }),
+        el("div", { className: "kpi-value", textContent: m.value })
+      ])
+    )
+  );
+}
+
+function getFilteredAndSortedPlans() {
+  const today = new Date().toISOString().slice(0, 10);
+  const q = state.search.trim().toLowerCase();
+  const priorityRank = { "높음": 1, "중간": 2, "낮음": 3 };
+
+  const blockedIds = new Set(
+    state.logs.filter((l) => l.blocker_reason && l.blocker_reason.trim()).map((l) => l.plan_id)
+  );
+
+  let list = state.plans.filter((p) => {
+    if (!isInPeriod(p)) return false;
+    if (state.category && p.category !== state.category) return false;
+    if (state.status && p.status !== state.status) return false;
+
+    if (state.drilldown === "completed" && p.status !== "완료") return false;
+    if (state.drilldown === "delayed" && !(p.status !== "완료" && p.end_date < today)) return false;
+    if (state.drilldown === "blocked" && !(p.status === "막힘" || blockedIds.has(p.id))) return false;
+
+    if (q) {
+      const planLogsText = state.logs
+        .filter((l) => l.plan_id === p.id)
+        .map((l) => l.blocker_reason || "")
+        .join(" ");
+      const planReviewText = state.reviews
+        .filter((r) => r.plan_id === p.id)
+        .map((r) => `${r.reflection_note || ""} ${r.next_plan_improvement || ""}`)
+        .join(" ");
+      const hay = `${p.category} ${p.success_criteria} ${planLogsText} ${planReviewText}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (state.sort === "priority.asc") {
+    list.sort((a, b) => (priorityRank[a.priority] || 9) - (priorityRank[b.priority] || 9));
+  } else if (state.sort === "end_date.asc") {
+    list.sort((a, b) => a.end_date.localeCompare(b.end_date));
+  } else if (state.sort === "estimated_minutes.desc") {
+    list.sort((a, b) => (b.estimated_minutes || 0) - (a.estimated_minutes || 0));
+  } else {
+    list.sort((a, b) => b.created_at.localeCompare(a.created_at));
+  }
+
+  return list;
+}
+
+function renderPlans() {
+  document.getElementById("sort-indicator").textContent = SORT_LABELS[state.sort] || "정렬 기준";
+  const listEl = document.getElementById("plan-list");
+  const items = getFilteredAndSortedPlans();
+
+  if (items.length === 0) {
+    listEl.replaceChildren(el("p", { textContent: "조건에 맞는 계획이 없습니다." }));
+    return;
+  }
+
+  listEl.replaceChildren(
+    ...items.map((plan) =>
+      el("div", { className: "plan-item" }, [
+        el("div", {}, [
+          el("strong", { textContent: `[${plan.category}] ${plan.success_criteria}` }),
+          el("div", {
+            textContent: `기간: ${plan.start_date} ~ ${plan.end_date} | 우선순위: ${plan.priority} | 예상: ${plan.estimated_minutes}분 | 상태: ${plan.status}`
+          })
+        ]),
+        el("button", {
+          type: "button",
+          textContent: "실행·회고·이력",
+          onClick: () => openDetailDialog(plan)
+        })
+      ])
+    )
+  );
+}
+
+async function openDetailDialog(plan) {
+  const dialog = document.getElementById("detail-dialog");
+  const content = document.getElementById("detail-content");
+
+  const { data: histories } = await supabase
+    .from("plan_histories")
+    .select("*")
+    .eq("plan_id", plan.id)
+    .order("changed_at", { ascending: false });
+
+  const planLogs = state.logs.filter((l) => l.plan_id === plan.id);
+  const existingReview = state.reviews.find((r) => r.plan_id === plan.id);
+
+  // 수정 폼 (수정 시 DB 트리거가 수정 전 데이터를 plan_histories에 자동 저장)
+  const editCriteria = el("input", { type: "text", value: plan.success_criteria });
+  const editEst = el("input", { type: "number", min: "0", value: String(plan.estimated_minutes) });
+  const editPriority = el("select", {}, [
+    el("option", { value: "높음", ...(plan.priority === "높음" ? { selected: "selected" } : {}) }, ["높음"]),
+    el("option", { value: "중간", ...(plan.priority === "중간" ? { selected: "selected" } : {}) }, ["중간"]),
+    el("option", { value: "낮음", ...(plan.priority === "낮음" ? { selected: "selected" } : {}) }, ["낮음"])
+  ]);
+
+  const btnSaveEdit = el("button", {
+    type: "button",
+    textContent: "계획 수정 저장",
+    onClick: async () => {
+      const { error } = await supabase
+        .from("plans")
+        .update({
+          success_criteria: editCriteria.value.trim(),
+          estimated_minutes: Number(editEst.value),
+          priority: editPriority.value
+        })
+        .eq("id", plan.id);
+      if (!error) {
+        await loadAllData();
+        dialog.close();
+      }
+    }
+  });
+
+  // 실행 기록 폼 (멱등성 키 사용)
+  const startInput = el("input", { type: "datetime-local" });
+  const endInput = el("input", { type: "datetime-local" });
+  const actualInput = el("input", { type: "number", min: "0", value: String(plan.estimated_minutes) });
+  const blockerInput = el("input", { type: "text", placeholder: "막힘 사유 (선택)" });
+  const completeCheck = el("input", { type: "checkbox" });
+  const execActionId = `exec-${plan.id}`;
+
+  const btnAddLog = el("button", {
+    type: "button",
+    textContent: "실행 기록 저장",
+    onClick: async () => {
+      if (!startInput.value) return;
+      const key = getIdempotencyKey(execActionId);
+      const isCompleted = completeCheck.checked;
+
+      const { error } = await supabase
+        .from("execution_logs")
+        .upsert({
+          plan_id: plan.id,
+          idempotency_key: key,
+          started_at: new Date(startInput.value).toISOString(),
+          ended_at: endInput.value ? new Date(endInput.value).toISOString() : null,
+          actual_minutes: Number(actualInput.value) || 0,
+          blocker_reason: blockerInput.value.trim() || null,
+          is_completed: isCompleted
+        }, { onConflict: "idempotency_key", ignoreDuplicates: true });
+
+      if (!error) {
+        if (isCompleted && plan.status !== "완료") {
+          await supabase.from("plans").update({ status: "완료" }).eq("id", plan.id);
+        }
+        clearIdempotencyKey(execActionId);
+        await loadAllData();
+        dialog.close();
+      }
+    }
+  });
+
+  // 회고 폼 (계획당 1회)
+  const noteInput = el("textarea", { rows: "2", placeholder: "회고 메모" });
+  const impInput = el("input", {
+    type: "text",
+    value: existingReview ? existingReview.next_plan_improvement : "",
+    placeholder: "다음 계획에 반영할 개선점"
+  });
+  const revActionId = `rev-${plan.id}`;
+
+  const btnSaveReview = el("button", {
+    type: "button",
+    textContent: existingReview ? "회고 수정" : "회고 저장",
+    onClick: async () => {
+      const key = existingReview ? existingReview.idempotency_key : getIdempotencyKey(revActionId);
+      const { error } = await supabase
+        .from("reviews")
+        .upsert({
+          plan_id: plan.id,
+          idempotency_key: key,
+          reflection_note: noteInput.value.trim() || null,
+          next_plan_improvement: impInput.value.trim()
+        }, { onConflict: "plan_id" });
+
+      if (!error) {
+        clearIdempotencyKey(revActionId);
+        await loadAllData();
+        dialog.close();
+      }
+    }
+  });
+
+  content.replaceChildren(
+    el("h3", { textContent: plan.success_criteria }),
+    el("h4", { textContent: "계획 수정" }),
+    el("div", { className: "grid-form" }, [
+      el("label", {}, ["성공 기준", editCriteria]),
+      el("label", {}, ["예상 시간(분)", editEst]),
+      el("label", {}, ["우선순위", editPriority]),
+      el("div", { className: "full-width" }, [btnSaveEdit])
+    ]),
+    el("h4", { textContent: "수정 전 이력" }),
+    el("ul", {},
+      (histories || []).length
+        ? histories.map((h) =>
+            el("li", {
+              textContent: `${h.changed_at.slice(0, 16)} | 이전 기준: ${h.prev_success_criteria} (${h.prev_estimated_minutes}분, ${h.prev_priority})`
+            })
+          )
+        : [el("li", { textContent: "수정 이력이 없습니다." })]
+    ),
+    el("h4", { textContent: "실행 기록 추가 (Do)" }),
+    el("div", { className: "grid-form" }, [
+      el("label", {}, ["시작 시각", startInput]),
+      el("label", {}, ["종료 시각", endInput]),
+      el("label", {}, ["실제 소요 시간(분)", actualInput]),
+      el("label", {}, ["막힘 사유", blockerInput]),
+      el("label", {}, ["완료 처리", completeCheck]),
+      el("div", { className: "full-width" }, [btnAddLog])
+    ]),
+    el("ul", {},
+      planLogs.map((l) =>
+        el("li", {
+          textContent: `실제 ${l.actual_minutes}분 | 완료: ${l.is_completed ? "예" : "아니오"}${l.blocker_reason ? ` | 막힘: ${l.blocker_reason}` : ""}`
+        })
+      )
+    ),
+    el("h4", { textContent: "회고 및 다음 개선점 (See)" }),
+    el("div", { className: "grid-form" }, [
+      el("label", { className: "full-width" }, ["회고 메모", noteInput]),
+      el("label", { className: "full-width" }, ["다음 계획에 반영할 개선점", impInput]),
+      el("div", { className: "full-width" }, [btnSaveReview])
+    ])
+  );
+
+  dialog.showModal();
+}
+
+document.getElementById("plan-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const payload = {
+    category: document.getElementById("plan-category").value,
+    period_type: document.getElementById("plan-period-type").value,
+    start_date: document.getElementById("plan-start-date").value,
+    end_date: document.getElementById("plan-end-date").value,
+    priority: document.getElementById("plan-priority").value,
+    estimated_minutes: Number(document.getElementById("plan-estimated-minutes").value),
+    success_criteria: document.getElementById("plan-success-criteria").value.trim(),
+    status: "진행전"
+  };
+  const { error } = await supabase.from("plans").insert(payload);
+  if (!error) {
+    e.target.reset();
+    await loadAllData();
+  }
+});
+
+document.getElementById("search-input").addEventListener("input", (e) => {
+  state.search = e.target.value;
+  renderPlans();
+});
+document.getElementById("filter-category").addEventListener("change", (e) => {
+  state.category = e.target.value;
+  renderPlans();
+});
+document.getElementById("filter-status").addEventListener("change", (e) => {
+  state.status = e.target.value;
+  renderPlans();
+});
+document.getElementById("sort-select").addEventListener("change", (e) => {
+  state.sort = e.target.value;
+  renderPlans();
+});
+document.getElementById("btn-reset-filters").addEventListener("click", () => {
+  state.search = "";
+  state.category = "";
+  state.status = "";
+  state.drilldown = null;
+  document.getElementById("search-input").value = "";
+  document.getElementById("filter-category").value = "";
+  document.getElementById("filter-status").value = "";
+  renderPlans();
+});
+document.getElementById("btn-apply-period").addEventListener("click", () => {
+  state.periodStart = document.getElementById("period-start").value;
+  state.periodEnd = document.getElementById("period-end").value;
+  renderSummary();
+  renderPlans();
+});
+document.getElementById("btn-close-dialog").addEventListener("click", () => {
+  document.getElementById("detail-dialog").close();
+});
+
+loadAllData();

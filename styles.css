@@ -1,0 +1,24 @@
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: #f5f7fa; color: #1e293b; }
+.notice-banner { background: #fef3c7; color: #78350f; padding: 10px 16px; text-align: center; font-weight: 600; border-bottom: 1px solid #f59e0b; }
+.app-header { display: flex; justify-content: space-between; align-items: center; max-width: 1040px; margin: 20px auto 0; padding: 0 16px; }
+.sort-badge { background: #e2e8f0; padding: 6px 12px; border-radius: 999px; font-size: 0.9rem; font-weight: 600; }
+.container { max-width: 1040px; margin: 16px auto 48px; padding: 0 16px; display: grid; gap: 20px; }
+.card { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08); }
+.summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 12px; }
+.kpi-card { background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; text-align: left; cursor: pointer; }
+.kpi-card:hover { border-color: #2563eb; background: #eff6ff; }
+.kpi-value { font-size: 1.4rem; font-weight: 700; margin-top: 4px; }
+.grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; font-weight: 500; }
+input, select, textarea, button { padding: 8px 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 0.95rem; }
+button { background: #2563eb; color: #fff; border: none; cursor: pointer; font-weight: 600; }
+button:hover { background: #1d4ed8; }
+.full-width { grid-column: 1 / -1; }
+.form-actions { display: flex; justify-content: flex-end; }
+.toolbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.plan-list { display: grid; gap: 12px; }
+.plan-item { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+.hint-box { background: #eff6ff; border-left: 4px solid #2563eb; padding: 10px 12px; margin-bottom: 12px; border-radius: 6px; font-size: 0.9rem; }
+.hidden { display: none; }
+.detail-dialog { width: min(680px, 92vw); border: none; border-radius: 12px; padding: 20px; }
