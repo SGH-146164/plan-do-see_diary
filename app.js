@@ -22,7 +22,8 @@ let state = {
   search: "",
   category: "",
   status: "",
-  drilldown: null, // 'all' | 'completed' | 'delayed' | 'blocked'
+  drilldown: null, // 'all' | 'completed' | 'delayed' | 'blocked' | null
+  activeMetricId: null,
   sort: "created_at.desc",
   periodStart: "",
   periodEnd: ""
@@ -108,30 +109,62 @@ function renderSummary() {
   const actSum = targetLogs.reduce((acc, l) => acc + (l.actual_minutes || 0), 0);
 
   const metrics = [
-    { key: "all", label: "계획 수", value: `${targetPlans.length}건` },
-    { key: "completed", label: "완료 수", value: `${completedCount}건` },
-    { key: "delayed", label: "지연 수", value: `${delayedCount}건` },
-    { key: "blocked", label: "막힘 수", value: `${blockedPlanIds.size}건` },
-    { key: "all", label: "예상 / 실제 시간", value: `${estSum}분 / ${actSum}분` }
+    { id: "total", key: "all", label: "계획 수", value: `${targetPlans.length}건` },
+    { id: "completed", key: "completed", label: "완료 수", value: `${completedCount}건` },
+    { id: "delayed", key: "delayed", label: "지연 수", value: `${delayedCount}건` },
+    { id: "blocked", key: "blocked", label: "막힘 수", value: `${blockedPlanIds.size}건` },
+    { id: "time", key: "all", label: "예상 / 실제 시간", value: `${estSum}분 / ${actSum}분` }
   ];
 
   const container = document.getElementById("summary-cards");
-  container.replaceChildren(
-    ...metrics.map((m) =>
-      el("button", {
-        type: "button",
-        className: "kpi-card",
-        onClick: () => {
+  const activeMetric = metrics.find((m) => m.id === state.activeMetricId);
+
+  const cardNodes = metrics.map((m) => {
+    const isSelected = state.activeMetricId === m.id;
+    return el("button", {
+      type: "button",
+      className: isSelected ? "kpi-card is-active" : "kpi-card",
+      "aria-pressed": isSelected ? "true" : "false",
+      onClick: () => {
+        if (state.activeMetricId === m.id) {
+          state.activeMetricId = null;
+          state.drilldown = null;
+        } else {
+          state.activeMetricId = m.id;
           state.drilldown = m.key;
-          renderPlans();
+        }
+        renderSummary();
+        renderPlans();
+        if (state.drilldown) {
           document.getElementById("plan-list").scrollIntoView({ behavior: "smooth" });
         }
-      }, [
-        el("div", { textContent: m.label }),
-        el("div", { className: "kpi-value", textContent: m.value })
-      ])
-    )
-  );
+      }
+    }, [
+      el("div", { className: "kpi-label", textContent: m.label }),
+      el("div", { className: "kpi-value", textContent: m.value })
+    ]);
+  });
+
+  const statusBar = activeMetric
+    ? [
+        el("div", { className: "drilldown-bar" }, [
+          el("span", { textContent: `선택된 집계 필터: ${activeMetric.label} (${activeMetric.value})` }),
+          el("button", {
+            type: "button",
+            className: "btn-secondary",
+            textContent: "집계 선택 해제",
+            onClick: () => {
+              state.activeMetricId = null;
+              state.drilldown = null;
+              renderSummary();
+              renderPlans();
+            }
+          })
+        ])
+      ]
+    : [];
+
+  container.replaceChildren(...cardNodes, ...statusBar);
 }
 
 function getFilteredAndSortedPlans() {

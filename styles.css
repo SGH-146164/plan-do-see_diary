@@ -6,9 +6,16 @@ body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background:
 .container { max-width: 1040px; margin: 16px auto 48px; padding: 0 16px; display: grid; gap: 20px; }
 .card { background: #fff; border-radius: 12px; padding: 20px; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08); }
 .summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; margin-top: 12px; }
-.kpi-card { background: #fff; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; text-align: left; cursor: pointer; }
-.kpi-card:hover { border-color: #2563eb; background: #eff6ff; }
-.kpi-value { font-size: 1.4rem; font-weight: 700; margin-top: 4px; }
+.kpi-card { background: #fff; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 10px; padding: 14px; text-align: left; cursor: pointer; }
+.kpi-card:hover { border-color: #2563eb; background: #eff6ff; color: #0f172a; }
+.kpi-label { color: #334155; font-size: 0.9rem; font-weight: 600; }
+.kpi-value { color: #0f172a; font-size: 1.4rem; font-weight: 700; margin-top: 4px;}
+.kpi-card.is-active { border-color: #2563eb; border-width: 2px; background: #dbeafe; color: #0f172a; } 
+.kpi-card.is-active:hover { background: #bfdbfe; color: #0f172a; }
+.drilldown-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 12px; padding: 8px 12px; background: #eff6ff; border-radius: 8px;
+font-size: 0.9rem; color: #1e293b; }  
+.btn-secondary { background: #e2e8f0; color: #0f172a; padding: 6px 10px; font-size: 0.85rem; }  
+.btn-secondary:hover { background: #cbd5e1; }
 .grid-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
 label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; font-weight: 500; }
 input, select, textarea, button { padding: 8px 10px; border-radius: 8px; border: 1px solid #cbd5e1; font-size: 0.95rem; }
