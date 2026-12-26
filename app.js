@@ -3,6 +3,182 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.APP_CONFIG || {};
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
+// 클라이언트 세션 ID & 기기 라벨 생
+const CLIENT_SESSION_KEY = "pds_client_session_id";
+
+function getClientSessionId() {
+  let id = sessionStorage.getItem(CLIENT_SESSION_KEY);
+  if (!id) {
+    id = crypto.randomUUID();
+    sessionStorage.setItem(CLIENT_SESSION_KEY, id);
+  }
+  return id;
+}
+
+function getDeviceLabel() {
+  const ua = navigator.userAgent;
+  const os = /Windows/i.test(ua) ? "Windows"
+    : /Mac/i.test(ua) ? "macOS"
+    : /Android/i.test(ua) ? "Android"
+    : /iPhone|iPad/i.test(ua) ? "iOS"
+    : "기타 OS";
+  const browser = /Edg/i.test(ua) ? "Edge"
+    : /Chrome/i.test(ua) ? "Chrome"
+    : /Firefox/i.test(ua) ? "Firefox"
+    : /Safari/i.test(ua) ? "Safari"
+    : "기타 브라우저";
+  return `${os} · ${browser}`;
+}
+
+// 세션 동기화, 상태 초기화, 로그아웃 범위 처리
+let currentSession = null;
+
+function clearPrivateState() {
+  state.plans = [];
+  state.logs = [];
+  state.reviews = [];
+  state.drilldown = null;
+  state.activeMetricId = null;
+  renderSummary();
+  renderPlans();
+}
+
+function syncAuthUI(session) {
+  currentSession = session;
+  const isAuthed = Boolean(session?.user);
+  const banner = document.querySelector(".notice-banner");
+  const authGate = document.getElementById("auth-gate");
+  const mainEl = document.querySelector("main.container");
+  const emailEl = document.getElementById("auth-user-email");
+  const btnSession = document.getElementById("btn-open-session-modal");
+  const btnLogout = document.getElementById("btn-quick-logout");
+
+  banner?.classList.toggle("hidden", isAuthed);
+  authGate?.classList.toggle("hidden", isAuthed);
+  mainEl?.classList.toggle("hidden", !isAuthed);
+  emailEl?.classList.toggle("hidden", !isAuthed);
+  btnSession?.classList.toggle("hidden", !isAuthed);
+  btnLogout?.classList.toggle("hidden", !isAuthed);
+
+  if (emailEl) {
+    emailEl.textContent = isAuthed ? session.user.email : "";
+  }
+}
+
+async function upsertCurrentSessionRow(session) {
+  if (!session?.user) return;
+  const expiresAt = session.expires_at
+    ? new Date(session.expires_at * 1000).toISOString()
+    : null;
+
+  await supabase.from("user_sessions").upsert({
+    user_id: session.user.id,
+    client_session_id: getClientSessionId(),
+    device_label: getDeviceLabel(),
+    last_seen_at: new Date().toISOString(),
+    expires_at: expiresAt,
+    revoked_at: null
+  }, { onConflict: "user_id,client_session_id" });
+}
+
+async function openSessionModal() {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) return;
+
+  const box = document.getElementById("current-session-box");
+  const expText = session.expires_at
+    ? new Date(session.expires_at * 1000).toLocaleString("ko-KR")
+    : "확인 불가";
+
+  box.replaceChildren(
+    el("div", { textContent: `계정: ${session.user.email}` }),
+    el("div", { textContent: `기기: ${getDeviceLabel()} (현재 기기)` }),
+    el("div", { textContent: `세션 만료 예정: ${expText}` })
+  );
+
+  const { data: rows } = await supabase
+    .from("user_sessions")
+    .select("*")
+    .order("last_seen_at", { ascending: false });
+
+  const mySid = getClientSessionId();
+  const listEl = document.getElementById("session-history-list");
+  listEl.replaceChildren(
+    ...(rows || []).map((r) => {
+      const isCurrent = r.client_session_id === mySid && !r.revoked_at;
+      const statusText = r.revoked_at ? "종료됨" : isCurrent ? "현재 활성" : "활성";
+      return el("li", { textContent: `${r.device_label} | 최근 활동: ${r.last_seen_at.slice(0, 16)} | 상태: ${statusText}` });
+    })
+  );
+
+  document.getElementById("session-dialog").showModal();
+}
+
+async function signOutWithScope(scope) {
+  const userId = currentSession?.user?.id;
+  const mySid = getClientSessionId();
+  const nowIso = new Date().toISOString();
+
+  if (userId) {
+    if (scope === "local") {
+      await supabase.from("user_sessions")
+        .update({ revoked_at: nowIso })
+        .eq("user_id", userId)
+        .eq("client_session_id", mySid);
+    } else if (scope === "others") {
+      await supabase.from("user_sessions")
+        .update({ revoked_at: nowIso })
+        .eq("user_id", userId)
+        .neq("client_session_id", mySid);
+    } else if (scope === "global") {
+      await supabase.from("user_sessions")
+        .update({ revoked_at: nowIso })
+        .eq("user_id", userId);
+    }
+  }
+
+  await supabase.auth.signOut({ scope });
+  document.getElementById("session-dialog").close();
+}
+
+// 인증 이벤트 구독
+supabase.auth.onAuthStateChange(async (event, session) => {
+  syncAuthUI(session);
+  if (session?.user) {
+    await upsertCurrentSessionRow(session);
+    await loadAllData();
+  } else {
+    clearPrivateState();
+  }
+});
+
+// 버튼 이벤트 연결
+document.getElementById("auth-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const email = document.getElementById("auth-email").value.trim();
+  const password = document.getElementById("auth-password").value;
+  const { error } = await supabase.auth.signInWithPassword({ email, password });
+  document.getElementById("auth-message").textContent = error ? `로그인 실패: ${error.message}` : "";
+});
+
+document.getElementById("btn-signup").addEventListener("click", async () => {
+  const email = document.getElementById("auth-email").value.trim();
+  const password = document.getElementById("auth-password").value;
+  const { error } = await supabase.auth.signUp({ email, password });
+  document.getElementById("auth-message").textContent = error
+    ? `회원가입 실패: ${error.message}`
+    : "가입 확인 메일을 확인해 주세요(이메일 인증 설정 시).";
+});
+
+document.getElementById("btn-open-session-modal").addEventListener("click", openSessionModal);
+document.getElementById("btn-close-session-dialog").addEventListener("click", () => {
+  document.getElementById("session-dialog").close();
+});
+document.getElementById("btn-quick-logout").addEventListener("click", () => signOutWithScope("local"));
+document.getElementById("btn-logout-local").addEventListener("click", () => signOutWithScope("local"));
+document.getElementById("btn-logout-others").addEventListener("click", () => signOutWithScope("others"));
+document.getElementById("btn-logout-global").addEventListener("click", () => signOutWithScope("global"));
+
 // 요청 세션별 멱등성 키 캐시 (중복 제출 방지)
 const pendingIdempotencyKeys = new Map();
 function getIdempotencyKey(actionKey) {
@@ -113,7 +289,7 @@ function renderSummary() {
     { id: "completed", key: "completed", label: "완료 수", value: `${completedCount}건` },
     { id: "delayed", key: "delayed", label: "지연 수", value: `${delayedCount}건` },
     { id: "blocked", key: "blocked", label: "막힘 수", value: `${blockedPlanIds.size}건` },
-    { id: "time", key: "all", label: "예상 / 실제 시간", value: `${estSum}분 / ${actSum}분` }
+    { id: "time", key: "all", label: "예상 / 실제 시간", value: `${formatMinutesToHM(estSum)} / ${formatMinutesToHM(actSum)}` }
   ];
 
   const container = document.getElementById("summary-cards");
@@ -165,6 +341,13 @@ function renderSummary() {
     : [];
 
   container.replaceChildren(...cardNodes, ...statusBar);
+}
+
+function formatMinutesToHM(totalMinutes) {
+  const safe = Math.max(0, Math.floor(Number(totalMinutes) || 0));
+  const hours = Math.floor(safe / 60);
+  const minutes = safe % 60;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
 
 function getFilteredAndSortedPlans() {
