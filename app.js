@@ -3,35 +3,6 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.APP_CONFIG || {};
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-// 1. 초기 화면 잠금 (JS 에러가 나도 메인 폼 노출 방지)
-syncAuthUI(null);
-
-// 2. 세션 확인
-supabase.auth.getSession().then(({ data, error }) => {
-  if (error) console.error("세션 조회 오류:", error);
-  syncAuthUI(data?.session ?? null);
-  if (data?.session?.user) {
-    void loadAllData();
-  }
-});
-
-// 3. 인증 상태 변경 구독
-supabase.auth.onAuthStateChange((_event, session) => {
-  syncAuthUI(session);
-  if (session?.user) {
-    void (async () => {
-      try {
-        await upsertCurrentSessionRow(session);
-        await loadAllData();
-      } catch (err) {
-        console.error("데이터 로드 실패:", err);
-      }
-    })();
-  } else {
-    clearPrivateState();
-  }
-});
-
 // 클라이언트 세션 ID & 기기 라벨 생성
 const CLIENT_SESSION_KEY = "pds_client_session_id";
 
@@ -207,6 +178,35 @@ document.getElementById("btn-quick-logout").addEventListener("click", () => sign
 document.getElementById("btn-logout-local").addEventListener("click", () => signOutWithScope("local"));
 document.getElementById("btn-logout-others").addEventListener("click", () => signOutWithScope("others"));
 document.getElementById("btn-logout-global").addEventListener("click", () => signOutWithScope("global"));
+
+// 1. 초기 화면 잠금 (JS 에러가 나도 메인 폼 노출 방지)
+syncAuthUI(null);
+
+// 2. 세션 확인
+supabase.auth.getSession().then(({ data, error }) => {
+  if (error) console.error("세션 조회 오류:", error);
+  syncAuthUI(data?.session ?? null);
+  if (data?.session?.user) {
+    void loadAllData();
+  }
+});
+
+// 3. 인증 상태 변경 구독
+supabase.auth.onAuthStateChange((_event, session) => {
+  syncAuthUI(session);
+  if (session?.user) {
+    void (async () => {
+      try {
+        await upsertCurrentSessionRow(session);
+        await loadAllData();
+      } catch (err) {
+        console.error("데이터 로드 실패:", err);
+      }
+    })();
+  } else {
+    clearPrivateState();
+  }
+});
 
 // 요청 세션별 멱등성 키 캐시 (중복 제출 방지)
 const pendingIdempotencyKeys = new Map();
