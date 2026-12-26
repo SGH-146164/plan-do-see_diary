@@ -482,7 +482,7 @@ async function openDetailDialog(plan) {
       const key = getIdempotencyKey(execActionId);
       const isCompleted = completeCheck.checked;
 
-      const { error } = await supabase
+      const { error: logError } = await supabase
         .from("execution_logs")
         .upsert({
           plan_id: plan.id,
@@ -492,16 +492,30 @@ async function openDetailDialog(plan) {
           actual_minutes: Number(actualInput.value) || 0,
           blocker_reason: blockerInput.value.trim() || null,
           is_completed: isCompleted
-        }, { onConflict: "idempotency_key", ignoreDuplicates: true });
+        }, { onConflict: "idempotency_key", ignoreDuplicates: true })
+        .select()
+        .maybeSingle();
 
-      if (!error) {
-        if (isCompleted && plan.status !== "완료") {
-          await supabase.from("plans").update({ status: "완료" }).eq("id", plan.id);
-        }
-        clearIdempotencyKey(execActionId);
-        await loadAllData();
-        dialog.close();
+      if (logError) {
+        alert(`실행 기록 저장 실패: ${logError.message}`);
+        return;
       }
+
+      if (isCompleted) {
+        const { error: statusError } = await supabase
+          .from("plans")
+          .update({ status: "완료", updated_at: new Date().toISOString() })
+          .eq("id", plan.id);
+
+        if (statusError) {
+          alert(`완료 상태 변경 실패: ${statusError.message}`);
+          return;
+        }
+      }
+
+      clearIdempotencyKey(execActionId);
+      await loadAllData();
+      dialog.close();
     }
   });
 
@@ -600,6 +614,39 @@ document.getElementById("plan-form").addEventListener("submit", async (e) => {
     await loadAllData();
   }
 });
+
+// 모달 열 때 기존 메모 반영
+const noteInput = el("textarea", {
+  rows: "2",
+  value: existingReview?.reflection_note || "",
+  placeholder: "회고 메모"
+});
+
+// 저장 버튼 내부
+const nextImprovement = impInput.value.trim();
+if (!nextImprovement) {
+  alert("다음 계획에 반영할 개선점을 입력해 주세요.");
+  return;
+}
+
+const key = existingReview?.idempotency_key || getIdempotencyKey(revActionId);
+const { error: revError } = await supabase
+  .from("reviews")
+  .upsert({
+    plan_id: plan.id,
+    idempotency_key: key,
+    reflection_note: noteInput.value.trim() || null,
+    next_plan_improvement: nextImprovement
+  }, { onConflict: "plan_id" });
+
+if (revError) {
+  alert(`회고 저장 실패: ${revError.message}`);
+  return;
+}
+
+clearIdempotencyKey(revActionId);
+await loadAllData();
+dialog.close();
 
 document.getElementById("search-input").addEventListener("input", (e) => {
   state.search = e.target.value;
