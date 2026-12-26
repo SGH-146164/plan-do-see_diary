@@ -425,6 +425,34 @@ function getFilteredAndSortedPlans() {
   return list;
 }
 
+// 회고 조회 헬퍼 함수
+function getReviewByPlanId(planId) {
+  return state.reviews.find((r) => r.plan_id === planId) || null;
+}
+
+function renderReviewSummaryNode(review) {
+  if (!review) {
+    return el("div", {
+      className: "review-preview empty",
+      textContent: "회고 노트: 아직 작성된 회고가 없습니다."
+    });
+  }
+
+  const noteText = review.reflection_note?.trim()
+    ? review.reflection_note.trim()
+    : "(메모 없음)";
+  const improvementText = review.next_plan_improvement?.trim()
+    ? review.next_plan_improvement.trim()
+    : "(개선점 없음)";
+  const updatedText = (review.updated_at || review.created_at || "").slice(0, 16).replace("T", " ");
+
+  return el("div", { className: "review-preview" }, [
+    el("div", { className: "review-meta", textContent: `회고 기록${updatedText ? ` · ${updatedText}` : ""}` }),
+    el("div", { textContent: `회고 노트: ${noteText}` }),
+    el("div", { textContent: `다음 계획 개선점: ${improvementText}` })
+  ]);
+}
+
 function renderPlans() {
   document.getElementById("sort-indicator").textContent = SORT_LABELS[state.sort] || "정렬 기준";
   const listEl = document.getElementById("plan-list");
@@ -436,21 +464,24 @@ function renderPlans() {
   }
 
   listEl.replaceChildren(
-    ...items.map((plan) =>
-      el("div", { className: "plan-item" }, [
-        el("div", {}, [
+    ...items.map((plan) => {
+      const review = getReviewByPlanId(plan.id);
+
+      return el("div", { className: "plan-item" }, [
+        el("div", { className: "plan-main" }, [
           el("strong", { textContent: `[${plan.category}] ${plan.success_criteria}` }),
           el("div", {
-            textContent: `기간: ${plan.start_date} ~ ${plan.end_date} | 우선순위: ${plan.priority} | 예상: ${plan.estimated_minutes}분 | 상태: ${plan.status}`
-          })
+            textContent: `기간: ${plan.start_date} ~ ${plan.end_date} | 우선순위: ${plan.priority} | 예상: ${formatMinutesToHM(plan.estimated_minutes)} | 상태: ${plan.status}`
+          }),
+          renderReviewSummaryNode(review)
         ]),
         el("button", {
           type: "button",
           textContent: "실행·회고·이력",
           onClick: () => openDetailDialog(plan)
         })
-      ])
-    )
+      ]);
+    })
   );
 }
 
@@ -591,6 +622,11 @@ async function openDetailDialog(plan) {
   }
 });
 
+  const reviewCard = el("div", { className: "review-detail-card" }, [
+  el("h4", { textContent: "저장된 회고 노트" }),
+  renderReviewSummaryNode(existingReview)
+]);
+
   content.replaceChildren(
     el("h3", { textContent: plan.success_criteria }),
     el("h4", { textContent: "계획 수정" }),
@@ -626,6 +662,7 @@ async function openDetailDialog(plan) {
         })
       )
     ),
+    reviewCard,
     el("h4", { textContent: "회고 및 다음 개선점 (See)" }),
     el("div", { className: "grid-form" }, [
       el("label", { className: "full-width" }, ["회고 메모", noteInput]),
