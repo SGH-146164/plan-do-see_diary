@@ -549,14 +549,17 @@ async function openDetailDialog(plan) {
   });
 
   // 회고 폼 (계획당 1회)
-  const noteInput = el("textarea", { rows: "2", placeholder: "회고 메모" });
+  const noteInput = el("textarea", {
+  rows: "2",
+  value: existingReview?.reflection_note || "",
+  placeholder: "회고 메모"
+});
   const impInput = el("input", {
     type: "text",
     value: existingReview ? existingReview.next_plan_improvement : "",
     placeholder: "다음 계획에 반영할 개선점"
   });
   const revActionId = `rev-${plan.id}`;
-
   const btnSaveReview = el("button", {
     type: "button",
     textContent: existingReview ? "회고 수정" : "회고 저장",
@@ -571,11 +574,30 @@ async function openDetailDialog(plan) {
           next_plan_improvement: impInput.value.trim()
         }, { onConflict: "plan_id" });
 
-      if (!error) {
-        clearIdempotencyKey(revActionId);
-        await loadAllData();
-        dialog.close();
-      }
+      const nextImprovement = impInput.value.trim();
+if (!nextImprovement) {
+  alert("다음 계획에 반영할 개선점을 입력해 주세요.");
+  return;
+}
+
+const key = existingReview?.idempotency_key || getIdempotencyKey(revActionId);
+const { error: revError } = await supabase
+  .from("reviews")
+  .upsert({
+    plan_id: plan.id,
+    idempotency_key: key,
+    reflection_note: noteInput.value.trim() || null,
+    next_plan_improvement: nextImprovement
+  }, { onConflict: "plan_id" });
+
+if (revError) {
+  alert(`회고 저장 실패: ${revError.message}`);
+  return;
+}
+
+clearIdempotencyKey(revActionId);
+await loadAllData();
+dialog.close();
     }
   });
 
@@ -643,39 +665,6 @@ document.getElementById("plan-form").addEventListener("submit", async (e) => {
     await loadAllData();
   }
 });
-
-// 모달 열 때 기존 메모 반영
-const noteInput = el("textarea", {
-  rows: "2",
-  value: existingReview?.reflection_note || "",
-  placeholder: "회고 메모"
-});
-
-// 저장 버튼 내부
-const nextImprovement = impInput.value.trim();
-if (!nextImprovement) {
-  alert("다음 계획에 반영할 개선점을 입력해 주세요.");
-  return;
-}
-
-const key = existingReview?.idempotency_key || getIdempotencyKey(revActionId);
-const { error: revError } = await supabase
-  .from("reviews")
-  .upsert({
-    plan_id: plan.id,
-    idempotency_key: key,
-    reflection_note: noteInput.value.trim() || null,
-    next_plan_improvement: nextImprovement
-  }, { onConflict: "plan_id" });
-
-if (revError) {
-  alert(`회고 저장 실패: ${revError.message}`);
-  return;
-}
-
-clearIdempotencyKey(revActionId);
-await loadAllData();
-dialog.close();
 
 document.getElementById("search-input").addEventListener("input", (e) => {
   state.search = e.target.value;
