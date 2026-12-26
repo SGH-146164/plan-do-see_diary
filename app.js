@@ -3,7 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 const { SUPABASE_URL, SUPABASE_ANON_KEY } = window.APP_CONFIG || {};
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
 
-// 클라이언트 세션 ID & 기기 라벨 생
+// 클라이언트 세션 ID & 기기 라벨 생성
 const CLIENT_SESSION_KEY = "pds_client_session_id";
 
 function getClientSessionId() {
