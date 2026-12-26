@@ -27,5 +27,5 @@ button:hover { background: #1d4ed8; }
 .plan-list { display: grid; gap: 12px; }
 .plan-item { border: 1px solid #e2e8f0; border-radius: 10px; padding: 14px; display: flex; justify-content: space-between; gap: 12px; align-items: center; }
 .hint-box { background: #eff6ff; border-left: 4px solid #2563eb; padding: 10px 12px; margin-bottom: 12px; border-radius: 6px; font-size: 0.9rem; }
-.hidden { display: none; }
+.hidden { display: none !important;; }
 .detail-dialog { width: min(680px, 92vw); border: none; border-radius: 12px; padding: 20px; }
