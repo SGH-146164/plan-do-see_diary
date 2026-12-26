@@ -561,45 +561,35 @@ async function openDetailDialog(plan) {
   });
   const revActionId = `rev-${plan.id}`;
   const btnSaveReview = el("button", {
-    type: "button",
-    textContent: existingReview ? "회고 수정" : "회고 저장",
-    onClick: async () => {
-      const key = existingReview ? existingReview.idempotency_key : getIdempotencyKey(revActionId);
-      const { error } = await supabase
-        .from("reviews")
-        .upsert({
-          plan_id: plan.id,
-          idempotency_key: key,
-          reflection_note: noteInput.value.trim() || null,
-          next_plan_improvement: impInput.value.trim()
-        }, { onConflict: "plan_id" });
-
-      const nextImprovement = impInput.value.trim();
-if (!nextImprovement) {
-  alert("다음 계획에 반영할 개선점을 입력해 주세요.");
-  return;
-}
-
-const key = existingReview?.idempotency_key || getIdempotencyKey(revActionId);
-const { error: revError } = await supabase
-  .from("reviews")
-  .upsert({
-    plan_id: plan.id,
-    idempotency_key: key,
-    reflection_note: noteInput.value.trim() || null,
-    next_plan_improvement: nextImprovement
-  }, { onConflict: "plan_id" });
-
-if (revError) {
-  alert(`회고 저장 실패: ${revError.message}`);
-  return;
-}
-
-clearIdempotencyKey(revActionId);
-await loadAllData();
-dialog.close();
+  type: "button",
+  textContent: existingReview ? "회고 수정" : "회고 저장",
+  onClick: async () => {
+    const nextImprovement = impInput.value.trim();
+    if (!nextImprovement) {
+      alert("다음 계획에 반영할 개선점을 입력해 주세요.");
+      return;
     }
-  });
+
+    const key = existingReview?.idempotency_key || getIdempotencyKey(revActionId);
+    const { error: revError } = await supabase
+      .from("reviews")
+      .upsert({
+        plan_id: plan.id,
+        idempotency_key: key,
+        reflection_note: noteInput.value.trim() || null,
+        next_plan_improvement: nextImprovement
+      }, { onConflict: "plan_id" });
+
+    if (revError) {
+      alert(`회고 저장 실패: ${revError.message}`);
+      return;
+    }
+
+    clearIdempotencyKey(revActionId);
+    await loadAllData();
+    dialog.close();
+  }
+});
 
   content.replaceChildren(
     el("h3", { textContent: plan.success_criteria }),
