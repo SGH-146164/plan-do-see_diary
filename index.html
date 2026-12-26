@@ -12,9 +12,53 @@
   </div>
 
   <header class="app-header">
-    <h1>Plan-Do-See 다이어리</h1>
+  <h1>Plan-Do-See 다이어리</h1>
+  <div class="header-actions">
     <div id="sort-indicator" class="sort-badge">정렬 기준: 최신 생성순</div>
-  </header>
+    <span id="auth-user-email" class="auth-email hidden"></span>
+    <button type="button" id="btn-open-session-modal" class="btn-secondary hidden">세션 관리</button>
+    <button type="button" id="btn-quick-logout" class="btn-secondary hidden">로그아웃</button>
+  </div>
+</header>
+
+<!-- 로그인 화면 (비로그인 시 노출) -->
+<section id="auth-gate" class="card auth-card">
+  <h2>로그인</h2>
+  <form id="auth-form" class="grid-form">
+    <label class="full-width">
+      이메일
+      <input type="email" id="auth-email" required autocomplete="email" />
+    </label>
+    <label class="full-width">
+      비밀번호
+      <input type="password" id="auth-password" required minlength="6" autocomplete="current-password" />
+    </label>
+    <div class="full-width form-actions">
+      <button type="submit" id="btn-login">로그인</button>
+      <button type="button" id="btn-signup" class="btn-secondary">회원가입</button>
+    </div>
+  </form>
+  <p id="auth-message" class="auth-message"></p>
+</section>
+
+<!-- 세션 관리창 모달 -->
+<dialog id="session-dialog" class="detail-dialog">
+  <h3>세션 관리</h3>
+  <div id="current-session-box" class="session-box"></div>
+
+  <div class="session-actions">
+    <button type="button" id="btn-logout-local">이 기기에서 로그아웃</button>
+    <button type="button" id="btn-logout-others" class="btn-secondary">다른 기기 로그아웃</button>
+    <button type="button" id="btn-logout-global" class="btn-danger">모든 기기에서 로그아웃</button>
+  </div>
+
+  <h4>접속 세션 이력</h4>
+  <ul id="session-history-list" class="session-list"></ul>
+
+  <div class="form-actions">
+    <button type="button" id="btn-close-session-dialog" class="btn-secondary">닫기</button>
+  </div>
+</dialog>
 
   <main class="container">
     <!-- 기간별 집계 영역 (클릭 시 근거 기록으로 필터 이동) -->
